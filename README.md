@@ -32,7 +32,8 @@ ForgePath is ready to synchronize progress through Supabase while retaining a lo
 1. Create a Supabase project and enable **Anonymous Sign-Ins** in the Auth settings.
 2. Run [`supabase/migrations/001_user_progress.sql`](supabase/migrations/001_user_progress.sql) in the Supabase SQL editor.
 3. Copy `.env.example` to `.env.local` and add the project URL plus its **publishable** key. Never put a service-role key in this app.
-4. Rebuild and deploy. The Settings screen changes from “Local” to “Synced” after the first successful connection.
+4. For the GitHub Pages deployment, add `SUPABASE_URL` as a repository **variable** and `SUPABASE_PUBLISHABLE_KEY` as a repository **secret** under **Settings → Secrets and variables → Actions**, then rerun the Pages workflow or push a change.
+5. Rebuild and deploy. The Settings screen changes from “Local” to “Synced” after the first successful connection.
 
 Anonymous progress is tied to the browser session on that device. A signed-in account flow is the appropriate next addition for cross-device recovery or recovery after browser data is cleared.
 
