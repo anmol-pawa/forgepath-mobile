@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState, useRef } from 'react'
 import {
   ArrowLeft, BookOpen, Boxes, Check, ChevronDown, ChevronRight, CirclePlay, Cloud, Code2,
   Container, Cpu, Database, Download, GitBranch, Home, Menu, Moon, Network, Play, Rocket,
   Search, Settings2, Sigma, Sun, Table2, Type, Video, Workflow, X
 } from 'lucide-react'
 import { phases, sourceNotes, topics } from './curriculum'
+import { isSupabaseConfigured, supabase } from './supabase'
 
 const topicIcons = {
   engineering: Code2, math: Sigma, os: Cpu, networking: Network, dbms: Database,
@@ -37,11 +38,13 @@ function App() {
   const [activeTopicId, setActiveTopicId] = useState(null)
   const [activeTab, setActiveTab] = useState('learn')
   const [progress, setProgress] = useState(defaultProgress)
+  const [syncStatus, setSyncStatus] = useState(isSupabaseConfigured ? 'connecting' : 'local')
   const [theme, setTheme] = useState(() => localStorage.getItem('forgepath-theme') || 'dark')
   const [zoom, setZoom] = useState(() => Number(localStorage.getItem('forgepath-zoom')) || 1)
   const [search, setSearch] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [deferredPrompt, setDeferredPrompt] = useState(null)
+  const userIdRef = useRef(null)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -50,9 +53,76 @@ function App() {
     localStorage.setItem('forgepath-zoom', String(zoom))
   }, [theme, zoom])
 
+  const writeLocalProgress = (next, updatedAt = new Date().toISOString()) => {
+    localStorage.setItem('forgepath-progress', JSON.stringify(next))
+    localStorage.setItem('forgepath-progress-updated-at', updatedAt)
+  }
+
+  const syncProgress = async (next) => {
+    if (!supabase || !userIdRef.current) return
+    setSyncStatus('syncing')
+    const { error } = await supabase.from('user_progress').upsert({
+      user_id: userIdRef.current,
+      lessons: next,
+      updated_at: new Date().toISOString(),
+    })
+    setSyncStatus(error ? 'offline' : 'synced')
+  }
+
+  const updateProgress = (next) => {
+    setProgress(next)
+    writeLocalProgress(next)
+    syncProgress(next).catch(() => setSyncStatus('offline'))
+  }
+
   useEffect(() => {
-    localStorage.setItem('forgepath-progress', JSON.stringify(progress))
-  }, [progress])
+    if (!supabase) return undefined
+    let active = true
+
+    const connectProgress = async () => {
+      try {
+        const { data: sessionData, error: sessionError } = await supabase.auth.getSession()
+        if (sessionError) throw sessionError
+        let session = sessionData.session
+
+        if (!session) {
+          const { data, error } = await supabase.auth.signInAnonymously()
+          if (error) throw error
+          session = data.session
+        }
+
+        if (!session) throw new Error('No Supabase session')
+        userIdRef.current = session.user.id
+
+        const { data: remote, error } = await supabase
+          .from('user_progress')
+          .select('lessons, updated_at')
+          .eq('user_id', session.user.id)
+          .maybeSingle()
+        if (error) throw error
+
+        const local = defaultProgress()
+        const localUpdatedAt = Date.parse(localStorage.getItem('forgepath-progress-updated-at') || '') || 0
+        const remoteUpdatedAt = Date.parse(remote?.updated_at || '') || 0
+
+        if (remote && remoteUpdatedAt > localUpdatedAt) {
+          if (!active) return
+          const restored = remote.lessons || {}
+          setProgress(restored)
+          writeLocalProgress(restored, remote.updated_at)
+          setSyncStatus('synced')
+          return
+        }
+
+        await syncProgress(local)
+      } catch {
+        if (active) setSyncStatus('offline')
+      }
+    }
+
+    connectProgress()
+    return () => { active = false }
+  }, [])
 
   useEffect(() => {
     const listen = (event) => { event.preventDefault(); setDeferredPrompt(event) }
@@ -67,7 +137,10 @@ function App() {
   const switchView = (next) => { setView(next); setMenuOpen(false); window.scrollTo({ top: 0, behavior: 'smooth' }) }
   const lessonKey = (topicId, index) => `${topicId}:${index}`
   const topicProgress = (topic) => topic.lessons.filter((_, index) => progress[lessonKey(topic.id, index)]).length
-  const toggleLesson = (topicId, index) => setProgress((current) => ({ ...current, [lessonKey(topicId, index)]: !current[lessonKey(topicId, index)] }))
+  const toggleLesson = (topicId, index) => {
+    const key = lessonKey(topicId, index)
+    updateProgress({ ...progress, [key]: !progress[key] })
+  }
   const nextTopic = topics.find((topic) => topicProgress(topic) < topic.lessons.length) || topics[0]
 
   const install = async () => {
@@ -106,7 +179,7 @@ function App() {
         {view === 'home' && <HomeView nextTopic={nextTopic} totalLessons={totalLessons} completedCount={completedCount} topicProgress={topicProgress} openTopic={openTopic} onRoadmap={() => switchView('roadmap')} install={install} canInstall={Boolean(deferredPrompt)} />}
         {view === 'roadmap' && <RoadmapView topicProgress={topicProgress} openTopic={openTopic} />}
         {view === 'library' && <LibraryView search={search} setSearch={setSearch} topicProgress={topicProgress} openTopic={openTopic} />}
-        {view === 'settings' && <SettingsView theme={theme} setTheme={setTheme} zoom={zoom} setZoom={setZoom} install={install} canInstall={Boolean(deferredPrompt)} />}
+        {view === 'settings' && <SettingsView theme={theme} setTheme={setTheme} zoom={zoom} setZoom={setZoom} install={install} canInstall={Boolean(deferredPrompt)} syncStatus={syncStatus} />}
         {view === 'topic' && activeTopic && <TopicView topic={activeTopic} activeTab={activeTab} setActiveTab={setActiveTab} progress={progress} lessonKey={lessonKey} toggleLesson={toggleLesson} onBack={() => switchView('library')} />}
       </main>
 
@@ -284,7 +357,7 @@ function WatchTab({ topic }) {
   </section>
 }
 
-function SettingsView({ theme, setTheme, zoom, setZoom, install, canInstall }) {
+function SettingsView({ theme, setTheme, zoom, setZoom, install, canInstall, syncStatus }) {
   const [sourcesOpen, setSourcesOpen] = useState(false)
   const zooms = [0.9, 1, 1.12, 1.25]
   return <>
@@ -292,6 +365,7 @@ function SettingsView({ theme, setTheme, zoom, setZoom, install, canInstall }) {
     <section className="settings-stack">
       <article className="setting-row"><div><Sun size={19} /><span><strong>Color mode</strong><small>{theme === 'dark' ? 'Dark, low-glare reading' : 'Light, high-contrast reading'}</small></span></div><button type="button" className="toggle" aria-pressed={theme === 'dark'} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}><span /></button></article>
       <article className="setting-row zoom-setting"><div><Type size={19} /><span><strong>Text size</strong><small>Adjust lesson text without changing layout</small></span></div><div className="zoom-controls" aria-label="Text size">{zooms.map((size) => <button type="button" className={zoom === size ? 'active' : ''} onClick={() => setZoom(size)} key={size}>{Math.round(size * 100)}%</button>)}</div></article>
+      <article className="setting-row"><div><Cloud size={19} /><span><strong>Progress sync</strong><small>{syncStatus === 'synced' ? 'Cloud progress is up to date' : syncStatus === 'syncing' || syncStatus === 'connecting' ? 'Connecting your learning progress' : syncStatus === 'offline' ? 'Saved on this device; cloud sync will retry' : 'Local-only until Supabase is configured'}</small></span></div><span className={`sync-badge ${syncStatus}`}>{syncStatus === 'synced' ? 'Synced' : syncStatus === 'offline' ? 'Offline' : syncStatus === 'local' ? 'Local' : 'Syncing'}</span></article>
       <InstallCard install={install} canInstall={canInstall} compact />
       <article className="sources-card"><button type="button" onClick={() => setSourcesOpen(!sourcesOpen)} aria-expanded={sourcesOpen}><span><BookOpen size={19} /><strong>Sources & learning quality</strong></span><ChevronDown className={sourcesOpen ? 'rotate' : ''} size={18} /></button>{sourcesOpen && <div>{sourceNotes.map((note) => <p key={note}>{note}</p>)}</div>}</article>
     </section>

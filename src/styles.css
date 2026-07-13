@@ -242,6 +242,9 @@ pre { margin: 14px 0; padding: 12px; overflow: auto; color: color-mix(in srgb, v
 .zoom-controls { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
 .zoom-controls button { min-height: 30px; padding: 0 7px; color: var(--muted); border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); font-family: "DM Mono", monospace; font-size: .65em; cursor: pointer; }
 .zoom-controls button.active { color: #07100f; border-color: var(--mint); background: var(--mint); }
+.sync-badge { padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); font-family: "DM Mono", monospace; font-size: .62em; }
+.sync-badge.synced { color: var(--mint); border-color: color-mix(in srgb, var(--mint) 44%, var(--line)); background: color-mix(in srgb, var(--mint) 8%, transparent); }
+.sync-badge.offline { color: var(--gold); }
 .sources-card { overflow: hidden; box-shadow: none; }
 .sources-card > button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 59px; padding: 0 15px; border: 0; background: transparent; color: var(--ink); cursor: pointer; }
 .sources-card > button > span { display: flex; align-items: center; gap: 12px; }

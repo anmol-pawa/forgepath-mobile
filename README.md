@@ -25,6 +25,17 @@ npm run build
 
 The static site is emitted to `dist/`.
 
+## Supabase progress sync
+
+ForgePath is ready to synchronize progress through Supabase while retaining a local offline copy.
+
+1. Create a Supabase project and enable **Anonymous Sign-Ins** in the Auth settings.
+2. Run [`supabase/migrations/001_user_progress.sql`](supabase/migrations/001_user_progress.sql) in the Supabase SQL editor.
+3. Copy `.env.example` to `.env.local` and add the project URL plus its **publishable** key. Never put a service-role key in this app.
+4. Rebuild and deploy. The Settings screen changes from “Local” to “Synced” after the first successful connection.
+
+Anonymous progress is tied to the browser session on that device. A signed-in account flow is the appropriate next addition for cross-device recovery or recovery after browser data is cleared.
+
 ## Install on an iPhone 12 Pro
 
 Host the built site on HTTPS, open it in Safari on the iPhone, then tap **Share → Add to Home Screen**. ForgePath opens full-screen without an App Store listing.
